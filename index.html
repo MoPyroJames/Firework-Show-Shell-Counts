@@ -348,9 +348,9 @@
 <h2 class="section-title">Final Cost by Show</h2>
 <table class="summary-table">
   <tr><th>Show</th><th>Total</th></tr>
-  <tr><td>Innsbrook</td><td id="cost-total-1">$3,511.15</td></tr>
-  <tr><td>BG1</td><td id="cost-total-2">$3,511.15</td></tr>
-  <tr><td>BG2</td><td id="cost-total-3">$3,511.14</td></tr>
+  <tr><td>Innsbrook</td><td id="cost-total-1">$3,324.62</td></tr>
+  <tr><td>BG1</td><td id="cost-total-2">$3,324.62</td></tr>
+  <tr><td>BG2</td><td id="cost-total-3">$3,312.29</td></tr>
 </table>
 
 <script>
@@ -371,9 +371,9 @@ const items = [
       "Orange Purple Peony (24)"
     ]
   },
-  {name: "2.5\" Titanium Salute w/ Large Red Tail", caseSize: "96/1", cps: "$2.81", s1:96, s2:96, s3:96,
+  {name: "2.5\" Titanium Salute w/ Large Red Tail", caseSize: "96/1", cps: "$2.81", s1:64, s2:64, s3:64,
     effects: [
-      "Titanium Salute w/ Large Red Tail (288)"
+      "Titanium Salute w/ Large Red Tail (192)"
     ]
   },
   {name: "3\" Gold Ti Willow w/ Red Strobe Pistil", caseSize: "72/1", cps: "$4.47", s1:24, s2:24, s3:24,
@@ -580,11 +580,6 @@ const items = [
       "Blue Crackling Mushroom (18)"
     ]
   },
-  {name: "5\" Silver Moving Star w/ Red Strobe Pistil (Night Owl Premium)", caseSize: "18/1", cps: "$16.65", s1:6, s2:6, s3:6,
-    effects: [
-      "Silver Moving Star w/ Red Strobe Pistil (18)"
-    ]
-  },
   {name: "6\" Gold Strobe + Red Strobe 2 Breaks Shells in Shell w/ Silver Tail (PyroMAX)", caseSize: "9/1", cps: "$32.75", s1:3, s2:3, s3:3,
     effects: [
       "Gold Strobe + Red Strobe 2 Breaks Shells in Shell w/ Silver Tail (9)"
@@ -649,7 +644,7 @@ const items = [
 const container = document.getElementById("cases");
 
 const SHOW_NAMES = { 1: "Innsbrook", 2: "BG1", 3: "BG2" };
-const STORAGE_KEY = "fireworks_show_assignments_v1";
+const STORAGE_KEY = "fireworks_show_assignments_v3";
 
 function loadAssignments() {
   try {
@@ -702,16 +697,32 @@ function getActiveShows(it) {
   return active.length ? active : [1, 2, 3];
 }
 
-function evenSplit(item, total) {
+// Default per-show split for every effect in an item. Leftover shells (when an
+// effect's total doesn't divide evenly) go to whichever show currently has the
+// fewest shells for this item, so the per-show totals stay balanced across all
+// effects instead of piling the extras onto the first show.
+const _defaultSplitCache = new Map();
+function itemDefaultSplits(item) {
+  if (_defaultSplitCache.has(item)) return _defaultSplitCache.get(item);
   const active = getActiveShows(item);
-  const n = active.length;
-  const base = Math.floor(total / n);
-  const remainder = total % n;
-  const result = {1:0, 2:0, 3:0};
-  active.forEach((showNum, i) => {
-    result[showNum] = base + (i < remainder ? 1 : 0);
+  const running = {1:0, 2:0, 3:0};
+  const splits = (item.effects || []).map(effect => {
+    const total = parseQty(effect);
+    const base = Math.floor(total / active.length);
+    let remainder = total - base * active.length;
+    const result = {1:0, 2:0, 3:0};
+    active.forEach(s => { result[s] = base; running[s] += base; });
+    while (remainder > 0) {
+      let pick = active[0];
+      active.forEach(s => { if (running[s] < running[pick]) pick = s; });
+      result[pick]++;
+      running[pick]++;
+      remainder--;
+    }
+    return result;
   });
-  return result;
+  _defaultSplitCache.set(item, splits);
+  return splits;
 }
 
 function parseChainCount(v) {
@@ -751,7 +762,7 @@ function ensureItemDefaults(item, itemIndex) {
   } else if (item.effects) {
     item.effects.forEach((effect, i) => {
       if (!assignments[itemIndex][i]) {
-        assignments[itemIndex][i] = evenSplit(item, parseQty(effect));
+        assignments[itemIndex][i] = { ...itemDefaultSplits(item)[i] };
       }
     });
   }
@@ -805,7 +816,7 @@ function updateCostSummary() {
 
   [1, 2, 3].forEach(showNum => {
     const el = document.getElementById("cost-total-" + showNum);
-    if (el) el.textContent = "$" + totals[showNum].toFixed(2);
+    if (el) el.textContent = "$" + totals[showNum].toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   });
 }
 
@@ -841,7 +852,7 @@ function renderEffects(item, itemIndex, effectsContainer, tallyContainer) {
     const tdBtns = document.createElement("td");
     const totalQty = parseQty(effectLabel);
     if (!assignments[itemIndex][key]) {
-      assignments[itemIndex][key] = evenSplit(item, totalQty);
+      assignments[itemIndex][key] = { ...itemDefaultSplits(item)[key] };
     }
     const current = assignments[itemIndex][key];
 
@@ -942,6 +953,35 @@ function renderEffects(item, itemIndex, effectsContainer, tallyContainer) {
   tallyContainer.style.display = "flex";
   updateTally();
 }
+
+// Saved browser data can go stale when inventory changes (an item's total
+// shells change, or items move around). Drop any saved entry that no longer
+// matches its item's current total or key layout, so it regenerates from the
+// defaults instead of silently skewing counts and costs.
+function sanitizeAssignments() {
+  const sumOf = rec => (rec[1] || 0) + (rec[2] || 0) + (rec[3] || 0);
+  Object.keys(assignments).forEach(idx => {
+    if (!items[idx]) delete assignments[idx];
+  });
+  items.forEach((item, itemIndex) => {
+    const rec = assignments[itemIndex];
+    if (!rec) return;
+    const expected = {};
+    if (item.chains) {
+      const totalChains = parseChainCount(item.s1) + parseChainCount(item.s2) + parseChainCount(item.s3);
+      const qtyPerDesign = item.chains.length ? totalChains / item.chains.length : 0;
+      item.chains.forEach((c, ci) => { expected[`chain-${ci}`] = qtyPerDesign; });
+    } else if (item.effects) {
+      item.effects.forEach((e, i) => { expected[i] = parseQty(e); });
+    }
+    Object.keys(rec).forEach(key => {
+      if (!(key in expected) || !rec[key] || sumOf(rec[key]) !== expected[key]) {
+        delete rec[key];
+      }
+    });
+  });
+}
+sanitizeAssignments();
 
 items.forEach((item, itemIndex) => {
   const card = document.createElement("div");
