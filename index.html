@@ -329,6 +329,7 @@
     #print-report-content tr:last-child td {
       font-weight: bold;
       border-top: 2px solid #333;
+      white-space: nowrap;
     }
   }
 </style>
@@ -1089,11 +1090,12 @@ function buildReportInnerHTML(sections) {
 
   sections.forEach(section => {
     html += `<h2>${section.name}</h2>`;
-    html += `<table><tr><th>#</th><th>Item</th><th>Effect</th><th>Qty</th><th>Cost</th></tr>`;
+    html += `<table><tr><th>#</th><th>Item</th><th>Effect</th><th>Qty</th></tr>`;
     section.rows.forEach((r, i) => {
-      html += `<tr><td>${i + 1}</td><td>${r.item}</td><td>${r.effect}</td><td>${r.qty}</td><td>${fmtMoney(r.cost)}</td></tr>`;
+      html += `<tr><td>${i + 1}</td><td>${r.item}</td><td>${r.effect}</td><td>${r.qty}</td></tr>`;
     });
-    html += `<tr><td colspan="3">Total shells / Total cost</td><td>${section.totalShells}</td><td>${fmtMoney(section.totalCost)}</td></tr>`;
+    html += `<tr><td colspan="3">Total shells</td><td>${section.totalShells}</td></tr>`;
+    html += `<tr><td colspan="3">Total cost</td><td>${fmtMoney(section.totalCost)}</td></tr>`;
     html += `</table>`;
   });
 
