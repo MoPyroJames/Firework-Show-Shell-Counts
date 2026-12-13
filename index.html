@@ -320,6 +320,12 @@
     #print-report-content th {
       background: #f2f2f2;
     }
+    #print-report-content .chain-fx {
+      margin: 3px 0 0 0;
+      padding-left: 18px;
+      font-size: 10px;
+      font-weight: normal;
+    }
     #print-report-content tr:last-child td {
       font-weight: bold;
       border-top: 2px solid #333;
@@ -1046,8 +1052,9 @@ function buildReportSections() {
           if (qty > 0) {
             rows.push({
               item: item.name,
-              effect: chain.label + " (whole chain)",
-              qty: qty
+              effect: chain.label + " (whole chain)<ol class=\"chain-fx\">" + (chain.effects || []).map(e => "<li>" + e + "</li>").join("") + "</ol>",
+              qty: qty,
+              cost: qty * parseShellsPerChain(item) * parseCPS(item)
             });
           }
         });
@@ -1058,15 +1065,21 @@ function buildReportSections() {
             rows.push({
               item: item.name,
               effect: effect.replace(/\s*\(\d+\)\s*$/, ""),
-              qty: qty
+              qty: qty,
+              cost: qty * parseCPS(item)
             });
           }
         });
       }
     });
     const totalShells = rows.reduce((sum, r) => sum + r.qty, 0);
-    return { showNum, name: SHOW_NAMES[showNum], rows, totalShells };
+    const totalCost = rows.reduce((sum, r) => sum + r.cost, 0);
+    return { showNum, name: SHOW_NAMES[showNum], rows, totalShells, totalCost };
   });
+}
+
+function fmtMoney(n) {
+  return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 // Builds just the inner report markup (used inside the live page for printing).
@@ -1076,11 +1089,11 @@ function buildReportInnerHTML(sections) {
 
   sections.forEach(section => {
     html += `<h2>${section.name}</h2>`;
-    html += `<table><tr><th>#</th><th>Item</th><th>Effect</th><th>Qty</th></tr>`;
+    html += `<table><tr><th>#</th><th>Item</th><th>Effect</th><th>Qty</th><th>Cost</th></tr>`;
     section.rows.forEach((r, i) => {
-      html += `<tr><td>${i + 1}</td><td>${r.item}</td><td>${r.effect}</td><td>${r.qty}</td></tr>`;
+      html += `<tr><td>${i + 1}</td><td>${r.item}</td><td>${r.effect}</td><td>${r.qty}</td><td>${fmtMoney(r.cost)}</td></tr>`;
     });
-    html += `<tr><td colspan="3">Total shells</td><td>${section.totalShells}</td></tr>`;
+    html += `<tr><td colspan="3">Total shells / Total cost</td><td>${section.totalShells}</td><td>${fmtMoney(section.totalCost)}</td></tr>`;
     html += `</table>`;
   });
 
